@@ -136,19 +136,20 @@ func (c *SchedCollector) Snapshot() any {
 	total := c.total
 	globalSnap := c.global.Snapshot()
 	type kv struct {
-		k schedKey
-		v *schedEntry
+		k     schedKey
+		hist  *aggregator.Histogram
+		count uint64
 	}
 	all := make([]kv, 0, c.keys.Len())
 	c.keys.Range(func(k schedKey, v *schedEntry) bool {
-		all = append(all, kv{k, v})
+		all = append(all, kv{k, v.hist, v.count})
 		return true
 	})
 	c.mu.Unlock()
 
 	// Rank by p99 delay desc.
 	sort.Slice(all, func(i, j int) bool {
-		return all[i].v.hist.Percentile(99) > all[j].v.hist.Percentile(99)
+		return all[i].hist.Percentile(99) > all[j].hist.Percentile(99)
 	})
 
 	limit := MaxSchedEntriesPerSnapshot
@@ -160,8 +161,8 @@ func (c *SchedCollector) Snapshot() any {
 		top = append(top, SchedEntry{
 			PID:       e.k.pid,
 			Comm:      e.k.comm,
-			Count:     e.v.count,
-			RunqDelay: histogramPercentiles(e.v.hist),
+			Count:     e.count,
+			RunqDelay: histogramPercentiles(e.hist),
 		})
 	}
 

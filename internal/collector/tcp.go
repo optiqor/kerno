@@ -174,22 +174,28 @@ func (c *TCPCollector) Snapshot() any {
 	connCount := c.conns.Len()
 
 	type entry struct {
-		key tcpConnKey
-		agg *tcpConnAgg
+		key         tcpConnKey
+		srcAddr     string
+		dstAddr     string
+		sport       uint16
+		dport       uint16
+		comm        string
+		rttHist     *aggregator.Histogram
+		retransmits uint32
 	}
 	all := make([]entry, 0, connCount)
 	c.conns.Range(func(k tcpConnKey, v *tcpConnAgg) bool {
-		all = append(all, entry{k, v})
+		all = append(all, entry{k, v.srcAddr, v.dstAddr, v.sport, v.dport, v.comm, v.rttHist, v.retransmits})
 		return true
 	})
 	c.mu.Unlock()
 
 	// Rank by retransmits desc, then RTT p99 desc.
 	sort.Slice(all, func(i, j int) bool {
-		if all[i].agg.retransmits != all[j].agg.retransmits {
-			return all[i].agg.retransmits > all[j].agg.retransmits
+		if all[i].retransmits != all[j].retransmits {
+			return all[i].retransmits > all[j].retransmits
 		}
-		return all[i].agg.rttHist.Percentile(99) > all[j].agg.rttHist.Percentile(99)
+		return all[i].rttHist.Percentile(99) > all[j].rttHist.Percentile(99)
 	})
 
 	limit := MaxTCPConnEntriesPerSnapshot
@@ -199,13 +205,13 @@ func (c *TCPCollector) Snapshot() any {
 	top := make([]TCPConnectionEntry, 0, limit)
 	for _, e := range all[:limit] {
 		top = append(top, TCPConnectionEntry{
-			SrcAddr:     e.agg.srcAddr,
-			DstAddr:     e.agg.dstAddr,
-			SrcPort:     e.agg.sport,
-			DstPort:     e.agg.dport,
-			Comm:        e.agg.comm,
-			RTT:         time.Duration(e.agg.rttHist.Percentile(99)),
-			Retransmits: e.agg.retransmits,
+			SrcAddr:     e.srcAddr,
+			DstAddr:     e.dstAddr,
+			SrcPort:     e.sport,
+			DstPort:     e.dport,
+			Comm:        e.comm,
+			RTT:         time.Duration(e.rttHist.Percentile(99)),
+			Retransmits: e.retransmits,
 		})
 	}
 
