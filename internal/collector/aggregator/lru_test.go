@@ -33,7 +33,25 @@ func TestLRU(t *testing.T) {
 			},
 		},
 		{
-			"put_and_get",
+			"single_entry",
+			func(t *testing.T) {
+				t.Parallel()
+				l := NewLRU[string, int](3)
+				l.Put("a", 1)
+
+				if v, ok := l.Get("a"); !ok || v != 1 {
+					t.Errorf("Get('a') = (%d, %v), want (1, true)", v, ok)
+				}
+				if l.Len() != 1 {
+					t.Errorf("Len() = %d, want 1", l.Len())
+				}
+				if l.Evicted() != 0 {
+					t.Errorf("Evicted() = %d, want 0", l.Evicted())
+				}
+			},
+		},
+		{
+			"exactly_at_capacity",
 			func(t *testing.T) {
 				t.Parallel()
 				l := NewLRU[string, int](3)
@@ -46,6 +64,15 @@ func TestLRU(t *testing.T) {
 				}
 				if v, ok := l.Get("b"); !ok || v != 2 {
 					t.Errorf("Get('b') = (%d, %v), want (2, true)", v, ok)
+				}
+				if v, ok := l.Get("c"); !ok || v != 3 {
+					t.Errorf("Get('c') = (%d, %v), want (3, true)", v, ok)
+				}
+				if l.Len() != 3 {
+					t.Errorf("Len() = %d, want 3", l.Len())
+				}
+				if l.Evicted() != 0 {
+					t.Errorf("Evicted() = %d, want 0", l.Evicted())
 				}
 			},
 		},
