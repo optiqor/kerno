@@ -144,12 +144,14 @@ func (c *FDCollector) Snapshot() any {
 	totalCloses := c.totalCloses
 	startTime := c.startTime
 	type kv struct {
-		k fdKey
-		v *fdEntry
+		k         fdKey
+		opens     uint64
+		closes    uint64
+		firstSeen time.Time
 	}
 	all := make([]kv, 0, c.keys.Len())
 	c.keys.Range(func(k fdKey, v *fdEntry) bool {
-		all = append(all, kv{k, v})
+		all = append(all, kv{k, v.opens, v.closes, v.firstSeen})
 		return true
 	})
 	c.mu.Unlock()
@@ -165,16 +167,16 @@ func (c *FDCollector) Snapshot() any {
 
 	entries := make([]FDEntry, 0, len(all))
 	for _, e := range all {
-		entryDelta := int64(e.v.opens) - int64(e.v.closes)
-		entryElapsed := now.Sub(e.v.firstSeen).Seconds()
+		entryDelta := int64(e.opens) - int64(e.closes)
+		entryElapsed := now.Sub(e.firstSeen).Seconds()
 		if entryElapsed <= 0 {
 			entryElapsed = 1
 		}
 		entries = append(entries, FDEntry{
 			PID:        e.k.pid,
 			Comm:       e.k.comm,
-			Opens:      e.v.opens,
-			Closes:     e.v.closes,
+			Opens:      e.opens,
+			Closes:     e.closes,
 			NetDelta:   entryDelta,
 			GrowthRate: float64(entryDelta) / entryElapsed,
 		})
