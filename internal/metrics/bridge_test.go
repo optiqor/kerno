@@ -6,6 +6,7 @@ package metrics
 import (
 	"encoding/binary"
 	"log/slog"
+	"strconv"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -208,19 +209,11 @@ func TestRecordSchedDelay(t *testing.T) {
 func TestCardinalityLimit(t *testing.T) {
 	tests := []struct {
 		name     string
-		calls    int
+		distinct int
 		wantLast bool
 	}{
-		{
-			name:     "at_limit",
-			calls:    LabelCardinalityLimit,
-			wantLast: true,
-		},
-		{
-			name:     "one_past_limit",
-			calls:    LabelCardinalityLimit + 1,
-			wantLast: false,
-		},
+		{name: "at_limit", distinct: LabelCardinalityLimit, wantLast: true},
+		{name: "one_past_limit", distinct: LabelCardinalityLimit + 1, wantLast: false},
 	}
 
 	for _, tt := range tests {
@@ -228,8 +221,8 @@ func TestCardinalityLimit(t *testing.T) {
 			b := NewBridge(slog.Default())
 
 			var got bool
-			for i := 0; i < tt.calls; i++ {
-				got = b.cardinalityOK("test_metric")
+			for i := 0; i < tt.distinct; i++ {
+				got = b.cardinalityOK("test_metric", "read", strconv.Itoa(i))
 			}
 
 			if got != tt.wantLast {
@@ -238,14 +231,39 @@ func TestCardinalityLimit(t *testing.T) {
 		})
 	}
 
+	// Regression for #117: one busy series must never exhaust the budget.
+	t.Run("repeated_tuple_never_blocked", func(t *testing.T) {
+		b := NewBridge(slog.Default())
+
+		for i := 0; i < 2*LabelCardinalityLimit; i++ {
+			if !b.cardinalityOK("test_metric", "read", "nginx") {
+				t.Fatalf("call %d: repeated tuple rejected", i)
+			}
+		}
+	})
+
+	t.Run("seen_tuple_allowed_after_cap", func(t *testing.T) {
+		b := NewBridge(slog.Default())
+
+		for i := 0; i < LabelCardinalityLimit; i++ {
+			b.cardinalityOK("test_metric", "read", strconv.Itoa(i))
+		}
+		if b.cardinalityOK("test_metric", "read", "new") {
+			t.Error("new tuple past cap should be rejected")
+		}
+		if !b.cardinalityOK("test_metric", "read", "0") {
+			t.Error("already-seen tuple should still be allowed")
+		}
+	})
+
 	t.Run("different_metric_still_allowed", func(t *testing.T) {
 		b := NewBridge(slog.Default())
 
 		for i := 0; i < LabelCardinalityLimit+1; i++ {
-			b.cardinalityOK("test_metric")
+			b.cardinalityOK("test_metric", strconv.Itoa(i))
 		}
 
-		if !b.cardinalityOK("other_metric") {
+		if !b.cardinalityOK("other_metric", "x") {
 			t.Error("expected cardinalityOK to return true for different metric")
 		}
 	})
